@@ -29,6 +29,12 @@ fn download_mod(page: &str) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+/// Куда класть FPS Governor, если его нет или стоит старая версия (иначе исправления не доходят).
+fn governor_target(g: &Path) -> Option<PathBuf> {
+    let found = ["", "plugins"].iter().map(|d| g.join(d).join("T8FpsGovernor.asi")).find(|p| p.exists());
+    match found { Some(p) if fs::read(&p).is_ok_and(|b| b == GOVERNOR) => None, Some(p) => Some(p), None => Some(g.join("T8FpsGovernor.asi")) }
+}
+
 /// Ставит всё недостающее: загрузчик, FPS Governor, Frame of Destruction с пресетом, No Cinematic Camera (скачивает).
 fn install_all(g: &Path) -> String {
     let mut r: Vec<String> = Vec::new();
@@ -36,8 +42,8 @@ fn install_all(g: &Path) -> String {
     if !loader.exists() {
         r.push(match fs::write(&loader, LOADER) { Ok(_) => "загрузчик: ок".into(), Err(e) => format!("загрузчик: {e}") });
     }
-    if !has_asi(g, "T8FpsGovernor.asi") {
-        r.push(match fs::write(g.join("T8FpsGovernor.asi"), GOVERNOR) { Ok(_) => "FPS Governor: ок".into(), Err(e) => format!("FPS Governor: {e}") });
+    if let Some(t) = governor_target(g) {
+        r.push(match fs::write(t, GOVERNOR) { Ok(_) => "FPS Governor: ок".into(), Err(e) => format!("FPS Governor: {e} (закрой игру)") });
         if let Ok(t) = fs::read_to_string(g.join("Tekken8FpsUnlocker.ini")) { let _ = t; let _ = ini_set(&g.join("Tekken8FpsUnlocker.ini"), "fps_limit", "0"); }
     }
     if !has_asi(g, "T8FrameOfDestruction.asi") {
@@ -307,7 +313,7 @@ impl App {
         let mut a = App { fod_key: None, rx: None, fps: String::new(), game, mods: vec![], ini_open: None, msg: String::new() };
         a.refresh();
         // Первый запуск у нового человека (нет ни загрузчика, ни плагина): ставим всё сами.
-        if let Some(g) = a.game.clone() { if !g.join("dinput8.dll").exists() || !has_asi(&g, "T8FpsGovernor.asi") || !has_asi(&g, "Tekken8FpsUnlocker.asi") { a.start_install(); } }
+        if let Some(g) = a.game.clone() { if !g.join("dinput8.dll").exists() || governor_target(&g).is_some() || !has_asi(&g, "Tekken8FpsUnlocker.asi") { a.start_install(); } }
         a
     }
     fn start_install(&mut self) {
@@ -659,6 +665,19 @@ enabled=true
         assert!(b.windows(9).any(|w| w == b"F6   Menu"));
         set_menu_key(&asi, 1).unwrap();
         assert_eq!(read_menu_key(&asi), Some(1));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn old_governor_gets_replaced() {
+        let d = std::env::temp_dir().join("t8mm_gov");
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("plugins")).unwrap();
+        let old = d.join("plugins").join("T8FpsGovernor.asi");
+        fs::write(&old, b"old").unwrap();
+        assert_eq!(governor_target(&d), Some(old.clone()));
+        fs::write(&old, GOVERNOR).unwrap();
+        assert_eq!(governor_target(&d), None);
         let _ = fs::remove_dir_all(&d);
     }
 
