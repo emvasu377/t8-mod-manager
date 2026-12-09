@@ -45,6 +45,7 @@ fn load_cfg() -> Cfg {
         let _ = fs::write(&p, "; T8 FPS Governor\r\n; FPS в бою и тренировке (0 = без лимита)\r\nfight_fps=200\r\n; FPS во время загрузок (0 = без лимита)\r\nloading_fps=0\r\n; Порог чтения диска, МБ/с, выше которого считаем, что идёт загрузка\r\nloading_read_mb_s=25\r\n; Писать T8FpsGovernor.log (1/0)\r\nlog=1\r\n");
     }
     let mut c = Cfg { fight: 200.0, loading: 0.0, thr_mb: 25.0, log: true };
+    let mut dynamic = false;
     for l in fs::read_to_string(&p).unwrap_or_default().lines() {
         let l = l.trim();
         if l.starts_with(';') { continue; }
@@ -54,11 +55,13 @@ fn load_cfg() -> Cfg {
                 "fight_fps" => c.fight = v.parse().unwrap_or(c.fight),
                 "loading_fps" => c.loading = v.parse().unwrap_or(c.loading),
                 "loading_read_mb_s" => c.thr_mb = v.parse().unwrap_or(c.thr_mb),
+                "dynamic" => dynamic = v == "1",
                 "log" => c.log = v != "0",
                 _ => {}
             }
         }
     }
+    if !dynamic { c.loading = c.fight; }
     c
 }
 
@@ -181,10 +184,11 @@ fn worker() {
                 d as f64 * 4.0 / 1e6 // за 250 мс -> МБ/с
             } else { 0.0 }
         };
-        // вход в загрузку: 2 выборки подряд выше порога; выход: 6 выборок подряд ниже порога
-        if rate > cfg.thr_mb { hi += 1; lo = 0; } else { lo += 1; hi = 0; }
+        // вход в загрузку: 5 выборок (1,25 с) подряд выше 4*порога (иначе онлайн-подгрузка в ранкеде даёт скачки FPS);
+        // выход: 6 выборок подряд ниже порога
         let was = LOADING.load(Relaxed);
-        let now = if !was && hi >= 2 { true } else if was && lo >= 6 { false } else { was };
+        if rate > if was { cfg.thr_mb } else { cfg.thr_mb * 4.0 } { hi += 1; lo = 0; } else { lo += 1; hi = 0; }
+        let now = if !was && hi >= 5 { true } else if was && lo >= 6 { false } else { was };
         if now != was {
             LOADING.store(now, Relaxed);
             set_limit(if now { cfg.loading } else { cfg.fight });

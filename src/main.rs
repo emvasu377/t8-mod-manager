@@ -457,7 +457,7 @@ impl eframe::App for App {
 
             if self.ini_path("T8FpsGovernor.ini").is_none() && !game.join("T8FpsGovernor.asi").exists() && !game.join("T8FpsGovernor.asi.off").exists() {
                 card(ui, "FPS Governor", |ui| {
-                    ui.label("Лимит FPS в бою и тренировке, без лимита на загрузках.");
+                    ui.label("Лимит FPS везде: в бою, тренировке, ранкеде и на загрузках.");
                     if pill(ui, "Установить FPS Governor", ACC).clicked() {
                         self.msg = match fs::write(game.join("T8FpsGovernor.asi"), GOVERNOR) {
                             Ok(_) => {
